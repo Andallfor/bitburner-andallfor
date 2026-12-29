@@ -1,167 +1,100 @@
 import { NS } from "@ns";
-import { allServersString, msToTime } from "code/util/util";
+import { allServersString, exit, msToTime } from "code/util/util";
+import { Color, toGreen } from "../util/colors";
+import { Table, TableHeader } from "../util/table";
 
-interface serverData {
-    'Name': string,
-    'RAM': string,
-    'Max Money': string,
-    'Current Money': string,
-    'Growth Factor': string,
-    'Min Security': string,
-    'Current Security': string,
-    'Difficulty': string,
-    'Hack Chance': string,
-    'Hack Time': string,
-    'Grow Time': string,
-    'Weak Time': string,
-}
+function help(ns: NS) {
+    ns.tprintf(`\
+Print assorted statistics regarding external servers (incl. personal).
 
-interface _serverData {
-    'Name': string,
-    'RAM': number,
-    'Max Money': number,
-    'Current Money': number,
-    'Growth Factor': number,
-    'Min Security': number,
-    'Current Security': number,
-    'Difficulty': number,
-    'Hack Chance': number,
-    'Hack Time': number,
-    'Grow Time': number,
-    'Weak Time': number,
+Usage: stats [server] [-f <hack, deploy>] [-s <col index, name>]
+Flags:
+    Name    Type            Description
+    server  String          Name of server to analyze
+    -f      String          Filter to apply
+                                hack   - only servers that are hackable and have non-zero max money
+                                deploy - only servers that are deployable (have root access and non-zero RAM)
+    -s      String/Number   Sort referenced column (index or name) in descending order
+`);
+    ns.exit();
 }
 
 export async function main(ns: NS) {
-    const data: Record<string, serverData> = {};
-    const servers: string[] = [];
-
-    const query: ((ns: NS, x: _serverData) => boolean)[] = [];
-
     const flags = ns.flags([
-        ['single', false], // filter for only servers that are worth single attack
-        ['hack', false], // filter for only servers that can be hacked
-        ['deploy', false], // filter for only servers that we can deploy code on
-    ])
+        ['f', ''],
+        ['s', 'Max Money'],
+        ['help', false]
+    ]);
+
+    if (flags['help']) help(ns);
 
     // if argument is provided, only examine that server
+    const servers: string[] = [];
     if ((flags['_'] as string[]).length != 0) {
         const t = (flags['_'] as string[])[0];
         if (ns.serverExists(t)) servers.push(t);
-        else {
-            ns.tprintf("ERROR: Server does not exist.");
-            return;
-        }
+        else exit(ns, "Server does not exist");
     } else servers.push(...allServersString(ns));
 
-    if (flags['single']) query.push(filterSingle);
-    if (flags['hack']) query.push(filterHack);
-    if (flags['deploy']) query.push(filterDeploy);
+    const table: Table = new Table([
+        new TableHeader<string>('Name', (s) => s, (s) => (s == 'home')
+            ? Color.WHITE
+            : ns.getServer(s).purchasedByPlayer ? Color.CYAN : Color.NONE
+        ),
+        new TableHeader<number>('RAM', ns.format.ram),
+        new TableHeader<number>('Max Money', ns.format.money),
+        new TableHeader<number>('Cur. Money', ns.format.money),
+        new TableHeader<number>('Growth', ns.format.number),
+        new TableHeader<number>('Min Sec.', ns.format.number),
+        new TableHeader<number>('Cur. Sec.', ns.format.number),
+        new TableHeader<number>('Req. Level', ns.format.number),
+        new TableHeader<number>('Hack Chance', ns.format.percent),
+        new TableHeader<number>('Hack Time', msToTime),
+        new TableHeader<number>('Grow Time', msToTime),
+        new TableHeader<number>('Weak Time', msToTime),
+    ]);
 
-    servers.forEach(x => {
-        const s = analyze(ns, x);
+    const filter = flags['f'];
+    const playerHackLevel = ns.getPlayer().skills.hacking;
+    for (const s of servers) {
+        const server = ns.getServer(s);
 
-        let valid = true;
-        query.forEach((req) => {
-            if (!valid) return;
-            if (!req(ns, s)) valid = false;
-        });
+        if (filter == 'hack' && (
+            (server.requiredHackingSkill ?? 0) > playerHackLevel ||
+            (server.moneyMax ?? 0) == 0 ||
+            ns.hackAnalyzeChance(s) == 0
+        )) continue;
+        else if (filter == 'deploy' && (!server.hasAdminRights || server.maxRam == 0)) continue;
 
-        if (!valid) return;
-
-        data[x] = toFormatted(ns, s);
-    });
-
-    // get the widest element's length
-    const widthKey: Record<string, number> = {};
-    for (const server of Object.values(data)) {
-        for (const [key, value] of Object.entries(server)) {
-            let length = Math.max(value.length, key.length) + 2;
-
-            if (!(key in widthKey)) widthKey[key] = length;
-            else widthKey[key] = Math.max(length, widthKey[key]);
-        }
+        table.rows.push([
+            s,
+            server.maxRam,
+            server.moneyMax ?? 0,
+            server.moneyAvailable ?? 0,
+            server.serverGrowth ?? 0,
+            server.minDifficulty ?? 0,
+            server.hackDifficulty ?? 0,
+            server.requiredHackingSkill ?? 0,
+            ns.hackAnalyzeChance(s),
+            ns.getHackTime(s),
+            ns.getGrowTime(s),
+            ns.getWeakenTime(s)
+        ])
     }
 
-    // format data
-    let formatted = '';
-    let index = 0;
-    for (const server of Object.values(data)) {
-        if (index == 0) {
-            let header = '│';
-            let barrier = '├';
-            let jndex = 0;
-
-            for (const key of Object.keys(server)) {
-                header += format(key, widthKey[key]);
-                barrier += '─'.repeat(widthKey[key]) + (jndex == Object.keys(server).length - 1 ? '┤' : '┼'); // js moment
-
-                jndex++;
-            }
-
-            formatted += header + '\n' + barrier + '\n';
-        }
-
-        let line = '│';
-        for (const [key, value] of Object.entries(server)) line += format(value, widthKey[key]);
-        formatted += line + '\n';
-
-        index++;
+    let sortInd = Number(flags['s']);
+    if (isNaN(sortInd)) {
+        sortInd = table.getColumnIndex(flags['s']);
+        if (sortInd == -1) exit(ns, `Unknown column ${flags['s']}`);
     }
 
-    // for some reason tprintf errors
-    ns.tprint('\n' + formatted);
-}
+    if (sortInd >= table.header.length) exit(ns, `Column index ${sortInd} out of bounds (must be in [0,${table.header.length - 1}])`);
 
-function analyze(ns: NS, server: string): _serverData {
-    const s = ns.getServer(server);
+    table.sort(sortInd, (a, b) => typeof a == 'string'
+        ? (b as string).localeCompare(a as string)
+        : ((b as number) - (a as number)));
+    table.header[sortInd].header = toGreen(table.header[sortInd].header);
 
-    return {
-        'Name': server,
-        'RAM': s.maxRam,
-        'Max Money': s.moneyMax ?? 0,
-        'Current Money': ns.getServerMoneyAvailable(server) ?? 0,
-        'Growth Factor': s.serverGrowth ?? 0,
-        'Min Security': s.minDifficulty ?? 0,
-        'Current Security': ns.getServerSecurityLevel(server) ?? 0,
-        'Difficulty': s.requiredHackingSkill ?? 0,
-        'Hack Chance': ns.hackAnalyzeChance(server),
-        'Hack Time': ns.getHackTime(server),
-        'Grow Time': ns.getGrowTime(server),
-        'Weak Time': ns.getWeakenTime(server),
-    }
-}
-
-function toFormatted(ns: NS, inp: _serverData): serverData {
-    const s = ns.getServer(inp['Name']);
-
-    return {
-        'Name': inp['Name'],
-        'RAM': ns.formatRam(inp['RAM']),
-        'Max Money': ns.formatNumber(inp['Max Money']),
-        'Current Money': ns.formatNumber(inp['Current Money']),
-        'Growth Factor': ns.formatNumber(inp['Growth Factor']),
-        'Min Security': ns.formatNumber(inp['Min Security']),
-        'Current Security': ns.formatNumber(inp['Current Security']),
-        'Difficulty': ns.formatNumber(inp['Difficulty']),
-        'Hack Chance': ns.formatPercent(inp['Hack Chance']),
-        'Hack Time': msToTime(inp['Hack Time']),
-        'Grow Time': msToTime(inp['Grow Time']),
-        'Weak Time': msToTime(inp['Weak Time']),
-    }
-}
-
-function format(str: string, length: number) {
-    return (' ' + str).padEnd(length, ' ') + '│';
-}
-
-function filterSingle(ns: NS, inp: _serverData): boolean {
-    return filterHack(ns, inp) && inp['Hack Chance'] > 0.75;
-}
-
-function filterHack(ns: NS, inp: _serverData): boolean {
-    return inp['Max Money'] > 0 && ns.getHackingLevel() >= inp['Difficulty'] && ns.hasRootAccess(inp['Name']);
-}
-
-function filterDeploy(ns: NS, inp: _serverData): boolean {
-    return ns.hasRootAccess(inp['Name']) && inp['RAM'] > 0;
+    // cannot do tprintf as ns.format.percent adds % which is interpreted as format
+    ns.tprint('\n' + table.print());
 }

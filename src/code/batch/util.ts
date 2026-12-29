@@ -1,5 +1,5 @@
 import { HackingFormulas, NS, Server } from "@ns";
-import { allDeployableServers, attackType, getRam, getScript } from "code/util/util";
+import { allDeployableServers, scriptType, getRam, getScript } from "code/util/util";
 import { HOME_RESERVED, distributeResults } from "/code/batch/constants";
 
 export const CHILDREN = {
@@ -152,7 +152,7 @@ function getUsableRam(ns: NS, server: string, modifiedServers: Record<string, nu
     return max - cur;
 }
 
-export function runnable(ns: NS, server: string, attack: attackType) {
+export function runnable(ns: NS, server: string, attack: scriptType) {
     const cur = ns.getServerUsedRam(server);
     let max = ns.getServerMaxRam(server);
     if (server == 'home') max -= HOME_RESERVED;

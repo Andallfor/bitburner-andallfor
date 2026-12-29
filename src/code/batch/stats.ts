@@ -2,7 +2,7 @@ import { NS } from "@ns";
 import { allDeployableServers, allHackableServers, getRam, msToTime, pad } from "../util/util";
 import { BATCH_INTERVAL, BATCH_STEP, HOME_RESERVED } from "./constants";
 import { batchThreads, distribute, weakenThreadsNeeded } from "./util";
-import { colorValid, strLenWithoutColors, toCyan, toWhite, toGreen, toRed, toPink } from "../util/colors";
+import { colorValid, trueStrLen, toCyan, toWhite, toGreen, toRed, toPink } from "../util/colors";
 
 type _bi = 'server' | 'prep' | 'cycleTime' | 'saturation' | 'totalRam' | 'profitPerSec' | 'profitPerRam' | 'maxContiguousRam';
 
@@ -174,7 +174,7 @@ export async function main(ns: NS) {
     const widthKey: Record<string, number> = {};
     for (const [key, header] of Object.entries(BATCH_HEADER)) {
         let length = header.length;
-        data.forEach((info) => length = Math.max(strLenWithoutColors(info[key as _bi]), length));
+        data.forEach((info) => length = Math.max(trueStrLen(info[key as _bi]), length));
 
         widthKey[key] = length + 2;
     }
@@ -205,7 +205,7 @@ export async function main(ns: NS) {
     }
 
     ns.tprintf(formatted);
-    ns.tprintf("Max available RAM: " + ns.formatRam(totalCost));
+    ns.tprintf("Max available RAM: " + ns.format.ram(totalCost));
     /*
     const serverRams: Record<number, number> = {};
     allDeployableServers(ns, useHome).forEach(x => {
@@ -236,9 +236,9 @@ function format(ns: NS, data: batchInfo): Record<_bi, string> {
         prep: msToTime(data.prep),
         cycleTime: msToTime(data.cycleTime),
         saturation: '' + data.saturation,
-        totalRam: ns.formatRam(data.totalRam),
-        profitPerSec: ns.formatNumber(data.profitPerSec),
-        profitPerRam: ns.formatNumber(data.profitPerRam),
-        maxContiguousRam: ns.formatRam(data.maxContiguousRam),
+        totalRam: ns.format.ram(data.totalRam),
+        profitPerSec: ns.format.number(data.profitPerSec),
+        profitPerRam: ns.format.number(data.profitPerRam),
+        maxContiguousRam: ns.format.ram(data.maxContiguousRam),
     };
 }

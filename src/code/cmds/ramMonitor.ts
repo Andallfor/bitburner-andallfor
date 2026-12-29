@@ -23,12 +23,12 @@ export async function main(ns: NS) {
         });
         table.sort((a, b) => b[2] - a[2]);
 
-        const msg = `${pad('Utilized RAM', maxNameLength + 4)}${bar(totalUsedRam / totalRam)} ${asPercent(totalUsedRam / totalRam)} (${ns.formatRam(totalUsedRam)} / ${ns.formatRam(totalRam)})
-${table.map(x => `${pad(x[0], maxNameLength + 4)}${bar(x[1])} ${asPercent(x[1])} (${ns.formatRam(ns.getServerUsedRam(x[0]), 0)} / ${ns.formatRam(x[2], 0)})`).join('\n')}
+        const msg = `${pad('Utilized RAM', maxNameLength + 4)}${bar(totalUsedRam / totalRam)} ${asPercent(totalUsedRam / totalRam)} (${ns.format.ram(totalUsedRam)} / ${ns.format.ram(totalRam)})
+${table.map(x => `${pad(x[0], maxNameLength + 4)}${bar(x[1])} ${asPercent(x[1])} (${ns.format.ram(ns.getServerUsedRam(x[0]), 0)} / ${ns.format.ram(x[2], 0)})`).join('\n')}
 `;
         ns.print(msg);
 
-        await ns.sleep(1000);
+        await ns.sleep(500);
     }
 }
 

@@ -14,3 +14,12 @@ export function round(n: number[], sum?: number) {
 
     return buf.sort((a, b) => a[2] - b[2]).map(x => x[0]);
 }
+
+/** Round n to nearest (e.g. ceilTo(10, 15) = 15) */
+export function ceilTo(n: number, nearest: number) {
+    return n % nearest == 0 ? n : (n - n % nearest + nearest);
+}
+
+export function floorTo(n: number, nearest: number) {
+    return n - n % nearest;
+}

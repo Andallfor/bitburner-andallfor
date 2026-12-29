@@ -1,155 +1,134 @@
 import { NS } from "@ns";
+import { exit, pad } from "../util/util";
 
 function help(ns: NS) {
-    const msg = `\n
+    ns.tprintf(`\
 Utility function for managing personal servers.
 
-Usage: server -l
-       server target [-s target] -b int
-       server [target] [-s target] -q int
-       server -a -b int
-       server -a -q int
-Flags:
-    Name        Type        Default         Description
-    -l          bool        false           List all personal servers.
-    -s          string                      Set focused server. Can also be specified by setting target as the first argument.
-    -b          int                         Upgrades (if target/-s exists) or buys (if it does not exist) personal server to the target level.
-    -q          int                         Displays the required cost to upgrade/buy a personal server at the input level.
-    -a          bool        false           Mass purchase/upgrade servers. Will prioritize buying new servers rather than upgrading.
-`;
-    ns.tprint(msg);
+Usage: server <ls, buy, mv, rm> ...args
+       server ls
+       server buy <level> [-s server] [-c count] [--simulated]
+       server mv <server> <new name>
+       server rm <server>
+
+server buy
+Upgrade or purchase one or more servers such that they all become the target level.
+If -s is not provided, will choose the cheapest server (i.e. the one with highest level below the desired level).
+
+Flags
+    Name            Type    Default     Description
+    level           Int                 Desired level
+    -s              String  ''          If provided, only affect the provided server. Mutually exclusive with -c
+    -c              Int     1           Upgrade/buy servers such that we end up with c additional servers at desired level
+    --confirm       Flag    False       Must be provided to actually purchase/upgrade servers
+`);
+    ns.exit();
 }
 
 export async function main(ns: NS) {
     const flags = ns.flags([
-        ['l', false], // list all servers
-        ['s', ''], // server to be used
-        ['b', 0], // buy/upgrade (1 -> 20)
-        ['q', 0], // print cost of doing buy action (1 -> 20)
-        ['a', false],
-        ['help', false],
-        // TODO: renaming servers
+        ['s', ''],
+        ['c', 1],
+        ['confirm', false],
+        ['help', false]
     ]);
 
-    if (flags['help']) {
-        help(ns);
-        return;
+    if (flags['help']) help(ns);
+
+    const args = flags['_'] as string[];
+    const action = args[0];
+
+    if (action == 'ls') ls(ns)
+    else if (action == 'buy') buy(ns, Number(args[1]), flags['s'], flags['c'], !flags['confirm'])
+    else if (action == 'mv') mv(ns, args[1], args[2]);
+    else if (action == 'rm') rm(ns, args[1]);
+    else help(ns);
+}
+
+function ls(ns: NS) {
+    const servers: [string, number][] = ns.cloud.getServerNames().map(x => [x, Math.log2(ns.getServerMaxRam(x))]);
+    servers.sort((a, b) => b[1] - a[1]);
+
+    const max = servers.reduce((acc, x) => acc + 2 ** x[1], 0);
+    ns.tprintf(`Servers (${ns.cloud.getServerNames().length}/${ns.cloud.getServerLimit()}) with total RAM = ${ns.format.ram(max)}`);
+
+    const ramMax = Math.log2(ns.cloud.getRamLimit());
+    const o = servers.reduce((acc, x) => Math.max(x[0].length, acc), 0) + 2;
+    for (const [server, ram] of servers) {
+        ns.tprintf(`${pad(server, o)} ${ram}/${ramMax} (${ns.format.ram(2 ** ram)})`);
+    }
+}
+
+function buy(ns: NS, level: number, targetServer: string, count: number, simulated: boolean) {
+    if (count <= 0) exit(ns, `Invalid count parameter ${count}`);
+    if (isNaN(level) || level <= 0 || level > Math.log2(ns.cloud.getRamLimit())) exit(ns, `Invalid level parameter ${level} (must be in [1, ${Math.log2(ns.cloud.getRamLimit())}])`)
+    if (targetServer != '' && count != 1) exit(ns, "Options -s and -c are mutually exclusive");
+
+    let servers: [string, number][] = [];
+    if (targetServer == '') {
+        servers = (ns.cloud.getServerNames()
+            .map(x => [x, Math.log2(ns.getServerMaxRam(x))]) as [string, number][])
+            .filter(x => x[1] < level);
+        servers.sort((a, b) => b[1] - a[1]);
+        servers = servers.slice(0, count);
+
+        // not enough servers to upgrade; need to buy some
+        const toBuy = Math.min(count - servers.length, ns.cloud.getServerLimit() - ns.cloud.getServerNames().length);
+        for (let i = 0; i < toBuy; i++) servers.push(['', 0]);
+    } else {
+        if (ns.cloud.getServerLimit() == ns.cloud.getServerNames().length) exit(ns, `Cannot purchase new server ${targetServer} due to being at max capacity`);
+        servers.push([targetServer, ns.serverExists(targetServer) ? Math.log2(ns.getServerMaxRam(targetServer)) : 0]);
     }
 
-    const servers = ns.getPurchasedServers();
+    const totalCost = servers.reduce((acc, x) => acc + (x[1] == 0 ? ns.cloud.getServerCost(2 ** level) : ns.cloud.getServerUpgradeCost(x[0], 2 ** level)), 0);
+    if (simulated) {
+        const upgrades = servers.filter(x => x[1] != 0);
+        const upgradeCost = upgrades.reduce((acc, x) => acc + ns.cloud.getServerUpgradeCost(x[0], 2 ** level), 0);
 
-    if (flags['l']) { // display all servers
-        const totalRam = ns.formatRam(servers.reduce((acc, x) => acc + ns.getServerMaxRam(x), 0));
-        ns.tprintf("Max individual server RAM is " + ns.formatRam(ns.getPurchasedServerMaxRam()));
-        ns.tprintf(`Servers: (${servers.length}/${ns.getPurchasedServerLimit()}, ${totalRam}):`)
-        ns.tprintf(servers.map(x => `${x} (${Math.log2(ns.getServerMaxRam(x))} -> ${ns.formatRam(ns.getServerMaxRam(x))})`).join('\n'));
+        const purchases = servers.filter(x => x[1] == 0);
+        const purchaseCost = ns.cloud.getServerCost(2 ** level) * purchases.length;
 
-        return;
-    }
-
-    if (flags['a']) {
-        const c = flags['b'] ? flags['b'] as number : flags['q'] as number;
-
-        const base = ns.getPurchasedServerCost(2 ** c);
-
-        if (base == Infinity) {
-            ns.tprintf("ERROR: Invalid purchase RAM.");
-            return;
-        }
-
-        let money = ns.getPlayer().money;
-
-        const avaNewServers = ns.getPurchasedServerLimit() - servers.length;
-        const newServers = Math.min(avaNewServers, Math.floor(money / base));
-        money -= newServers * base;
-
-        let inc = newServers * (2 ** c);
-
-        const upgradedServers: string[] = [];
-        servers
-            .sort((a, b) => ns.getServerMaxRam(a) - ns.getServerMaxRam(b))
-            .filter(x => ns.getServerMaxRam(x) < (2 ** c))
-            .forEach(x => { // sort by min bc upgrading them will give the most ram
-            const cost = ns.getPurchasedServerUpgradeCost(x, 2 ** c);
-            if (cost <= money) {
-                upgradedServers.push(x);
-                money -= cost;
-                inc += 2 ** c - ns.getServerMaxRam(x);
-            }
-        });
-
-        if (flags['b']) {
-            upgradedServers.forEach(x => ns.upgradePurchasedServer(x, 2 ** c));
-            for (let i = 0; i < newServers; i++) ns.purchaseServer(`s${servers.length + i + 1}`, 2 ** c);
-
-            ns.tprintf(`Successfully purchased ${newServers} servers and upgraded ${upgradedServers.length} servers`);
-            ns.tprintf(`Increased RAM by ${ns.formatRam(inc)}`);
-        } else if (flags['q'] != 0) {
-            ns.tprintf(`Querying upgrade/purchase of all servers to ${ns.formatRam(2 ** c)} (base cost of ${ns.formatNumber(base)})`);
-            ns.tprintf(`Will be able to purchase ${newServers} new servers and upgrade ${upgradedServers.length} servers for ${ns.formatNumber(ns.getPlayer().money - money)}`);
-            ns.tprintf(`Will increase RAM by ${ns.formatRam(inc)}`);
-        } else {
-            ns.tprintf("Unknown argument set. Please see below for how to use this command.");
-            help(ns);
-        }
-
-        return;
-    }
-
-    let target = flags['s'] as string;
-    if (target.length == 0) target = (flags['_'] as string[])[0];
-
-    if (flags['b']) {
-        if (!target && !flags['s']) {
-            ns.tprintf("ERROR: Please enter a targeted server (either with -t flag or as first argument)");
-            ns.exit();
-        }
-
-        const b = flags['b'] as number;
-
-        if (servers.includes(target)) { // upgrade server
-            const cost = ns.getPurchasedServerUpgradeCost(target, 2 ** b);
-            if (cost > ns.getPlayer().money) {
-                ns.tprintf(`ERROR: You do not have enough money ($${ns.formatNumber(cost)})`);
-                ns.exit();
-            }
-
-            ns.upgradePurchasedServer(target, 2 ** b);
-            ns.tprintf(`Successfully upgraded ${target} to ${ns.formatRam(2 ** b)}`);
-        } else { // purchase server
-            const cost = ns.getPurchasedServerCost(2 ** b);
-            if (cost > ns.getPlayer().money) {
-                ns.tprintf(`ERROR: You do not have enough money ($${ns.formatNumber(cost)})`);
-                ns.exit();
-            }
-
-            ns.purchaseServer(target, 2 ** b);
-            ns.tprintf(`Successfully purchased ${target} with ${ns.formatRam(2 ** b)}`);
-        }
-    } else if (flags['q'] != 0) {
-        const q = flags['q'] as number;
-        if (validateServer(ns, target)) {
-            ns.tprintf(`Going from ${ns.formatRam(ns.getServerMaxRam(target))} -> ${ns.formatRam(2 ** q)}`);
-            ns.tprintf('Cost to upgrade is $' + ns.formatNumber(ns.getPurchasedServerUpgradeCost(target, 2** q)));
-        } else {
-            ns.tprintf("Going from 0 -> " + ns.formatRam(2 ** q));
-            ns.tprintf('Cost to buy is $' + ns.formatNumber(ns.getPurchasedServerCost(2 ** q)));
+        ns.tprintf(`Operation would upgrade ${upgrades.length} (${ns.format.money(upgradeCost)}) servers and purchase ${purchases.length} (${ns.format.money(purchaseCost)}) additional servers for total ${ns.format.money(totalCost)}`);
+        const currentRam = ns.cloud.getServerNames().reduce((acc, x) => acc + ns.getServerMaxRam(x), 0);
+        const addedRam = upgrades.reduce((acc, x) => acc + (2 ** level - ns.getServerMaxRam(x[0])), 0) + (2 ** level * purchases.length);
+        ns.tprintf(`Increases RAM by ${ns.format.ram(addedRam)} (${ns.format.ram(currentRam)} -> ${ns.format.ram(currentRam + addedRam)})`);
+        
+        if (upgrades.length > 0) {
+            ns.tprintf('\nUpgrades:')
+            const o = upgrades.reduce((acc, x) => Math.max(acc, x[0].length), 0) + 2;
+            for (const [server, ram] of upgrades) ns.tprintf(`${pad(server, o)} ${ram} -> ${level} for ${ns.format.money(ns.cloud.getServerUpgradeCost(server, 2 ** level))}`);
         }
     } else {
-        ns.tprintf("Unknown argument set. Please see below for how to use this command.");
-            help(ns);
-    }
-}
+        if (totalCost > ns.getPlayer().money) exit(ns, `Not enough money to upgrade/purchase servers (need ${ns.format.money(totalCost)})`);
 
-function validateServer(ns: NS, server: string | undefined) {
-    if (server) {
-        if (!ns.getPurchasedServers().includes(server)) {
-            ns.tprintf(`ERROR: Unable to find server "${server}"`);
-            ns.exit();
+        for (let [server, ram] of servers) {
+            if (ram == 0) { // purchase new server
+                const names = new Set(ns.cloud.getServerNames());
+                let name = server;
+
+                if (name == '') { // automatic name s0 -> s<max>
+                    const max = ns.cloud.getServerLimit();
+                    for (let i = 0; i < max && (name == '' || names.has(name)); i++) name = `s${i}`;
+                }
+
+                ns.cloud.purchaseServer(name, 2 ** level);
+            } else ns.cloud.upgradeServer(server, 2 ** level);
         }
-
-        return true;
     }
-
-    return false;
 }
+
+function mv(ns: NS, from: string, to: string) {
+    if (!from || !to) help(ns);
+    if (!ns.serverExists(from)) exit(ns, `Server ${from} does not exist`);
+    if (to.length == 0 || ns.serverExists(to)) exit(ns, `New name ${to} is not valid`);
+
+    if (!ns.cloud.renameServer(from, to)) exit(ns, `Could not rename server ${from} to ${to}`);
+    else ns.tprintf(`${from} -> ${to}`);
+}
+
+function rm(ns: NS, server: string) {
+    if (!server) help(ns);
+    if (!ns.serverExists(server)) exit(ns, `Server ${server} does not exist`);
+    if (!ns.cloud.deleteServer(server)) exit(ns, `Could not delete ${server}`);
+}
+

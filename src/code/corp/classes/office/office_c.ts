@@ -1,7 +1,7 @@
 import { CityName, CorpEmployeePosition, CorpMaterialName, Corporation, NS } from "@ns";
 import { round } from "/code/util/math";
 import { P_Office } from "./office";
-import { Ceres } from "/code/lib/ceres";
+import { Ceres } from "../../lib/ceres";
 import { P_Research } from "../research";
 import { Cities } from "../../util/data";
 import { waitUntilNext } from "../../util/util";

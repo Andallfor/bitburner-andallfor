@@ -1,7 +1,7 @@
 import { NS } from '@ns';
 import { batchThreads, distribute, runnable, weakenThreadsNeeded } from '/code/batch/util';
 import { BATCH_INTERVAL, BATCH_STEP, HOME_RESERVED, distributeResults } from '/code/batch/constants';
-import { allDeployableServers, attackType, getRam, getScript, msToTime } from '/code/util/util';
+import { allDeployableServers, scriptType, getRam, getScript, msToTime } from '/code/util/util';
 
 function help(ns: NS) {
     const msg = `\n
@@ -83,7 +83,7 @@ export async function main(ns: NS) {
         if (saturation != -1) await ns.sleep((baseSat - sat) * BATCH_INTERVAL);
         // else await ns.sleep(BATCH_STEP / 2);
 
-        ns.print(`Completed cycle r=${ns.tFormat(runTime)}`);
+        ns.print(`Completed cycle r=${ns.format.time(runTime)}`);
 
         // await ns.sleep(BATCH_STEP / 2);
     }
@@ -149,7 +149,7 @@ export async function prep(ns: NS, target: string, includeHome: boolean) {
 
     const s = ns.getServerSecurityLevel(target); const ss = ns.getServerMinSecurityLevel(target);
     const g = ns.getServerMoneyAvailable(target); const gg = ns.getServerMaxMoney(target);
-    ns.print(`Finished preparation. Server is at ${s}/${ss} security and has ${ns.formatNumber(g)}/${ns.formatNumber(gg)} money`);
+    ns.print(`Finished preparation. Server is at ${s}/${ss} security and has ${ns.format.number(g)}/${ns.format.number(gg)} money`);
 }
 
 // note that this assumes 
@@ -201,14 +201,17 @@ export async function reset(ns: NS, target: string, includeHome: boolean) {
 
 // returns length of attack, pids to watch
 function deploy(ns: NS, res: distributeResults, target: string): [number, number[]] {
-    function execute(attack: attackType, data: [string, number][], offset: number) {
+    function execute(attack: scriptType, data: [string, number][], offset: number) {
         const script = getScript(attack);
         let pid = -1;
         data.forEach(([server, threads]) => {
             if (threads <= 0) return; // threads might be 0 or -1
             ns.scp(script, server);
             // TODO: add in case to catch when we arent able to execute script (pid = 0)
-            pid = ns.exec(script, server, threads, target, offset);
+            pid = ns.exec(script, server, {
+                threads: threads,
+                temporary: true,
+            }, target, offset);
 
             if (pid == 0) {
                 ns.tprint(`ERROR: Unable to execute script on ${server}`);

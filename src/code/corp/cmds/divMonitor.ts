@@ -1,8 +1,7 @@
 import { CityName, CorpIndustryName, CorpMaterialName, NS } from "@ns";
-import { toColor, toGreen, toPink, toRed, toWhite } from "/code/util/colors";
 import { P_Office } from "../classes/office/office";
 import { Cities } from "../util/data";
-import { table } from "/code/util/table";
+import { Table } from "/code/util/table";
 import { P_Research } from "../classes/research";
 import { toPercent } from "/code/util/util";
 
@@ -63,14 +62,14 @@ export async function main(ns: NS) {
     while (true) {
         ns.clearLog();
         const div = c.getDivision(div_s);
-        const ind = c.getIndustryData(div.type);
+        const ind = c.getIndustryData(div.industry);
         const imp = Object.keys(ind.requiredMaterials) as CorpMaterialName[];
         const exp = ind.producedMaterials!;
 
-        ns.print(`+-----+ ${div_s.toUpperCase()} (${div.type}) +-----+`);
+        ns.print(`+-----+ ${div_s.toUpperCase()} (${div.industry}) +-----+`);
         ns.print(`${imp.map(x => `${ind.requiredMaterials[x]} ${x}`).join(', ')} --> 1 of each ${exp.join(', ')}\n\n`);
 
-        const t = new table(['City', 'Capacity', 'Production', ...exp, ...imp]);
+        const t = new Table(['City', 'Capacity', 'Production', ...exp, ...imp]);
         for (let i = 0; i < offices.length; i++) {
             const office = offices[i];
             office.update();

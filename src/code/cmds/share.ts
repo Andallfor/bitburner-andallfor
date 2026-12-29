@@ -1,5 +1,5 @@
 import { NS } from "@ns";
-import { run } from "../util/util";
+import { getScript, run } from "../util/util";
 
 // only uses purchased servers
 export async function main(ns: NS) {
@@ -10,7 +10,7 @@ export async function main(ns: NS) {
     ]);
 
     const h = flags['h'] as number;
-    const share = '/code/util/share.js';
+    const share = getScript('s');
     const cost = ns.getScriptRam(share);
 
     const toRun: [string, number][] = [];
@@ -19,7 +19,7 @@ export async function main(ns: NS) {
 
     const whitelist = flags['w'] as string[];
     const blacklist = flags['b'] as string[];
-    ns.getPurchasedServers().forEach(x => {
+    ns.cloud.getServerNames().forEach(x => {
         if (whitelist.length != 0 && !whitelist.includes(x)) return;
         else if (blacklist.includes(x)) return;
 
@@ -31,7 +31,7 @@ export async function main(ns: NS) {
     // getSharePower takes a frame to update
     await ns.sleep(100);
     // cant use settimeout; getSharePower errors out
-    ns.tprintf(`Running share with ${n} threads for a ${ns.formatNumber(ns.getSharePower() * 100 - 100, undefined, undefined, true)}%% increase`)
+    ns.tprintf(`Running share with ${n} threads for a ${ns.format.number(ns.getSharePower() * 100 - 100, undefined, undefined, true)}%% increase`)
 
     ns.atExit(() => pids.forEach(p => ns.kill(p)));
     while (true) {

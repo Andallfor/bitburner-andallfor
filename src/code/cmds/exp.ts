@@ -9,7 +9,7 @@ export async function main(ns: NS) {
         ['h', -1], // amt of gibs to not touch on home (-1 do not use home)
     ]);
 
-    const file = '/code/util/perpetualGrow.js';
+    const file = '/code/deploy/perpetualGrow.js';
     const cost = ns.getScriptRam(file);
     const target = 'joesguns';
 
@@ -19,7 +19,7 @@ export async function main(ns: NS) {
     const whitelist = flags['w'] as string[];
     const blacklist = flags['b'] as string[];
     const h = flags['h'] as number;
-    ns.getPurchasedServers().forEach(x => {
+    ns.cloud.getServerNames().forEach(x => {
         if (whitelist.length != 0 && !whitelist.includes(x)) return;
         else if (blacklist.includes(x)) return;
 
